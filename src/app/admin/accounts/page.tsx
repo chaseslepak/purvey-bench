@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { decideClaim, sendClaimInvites, sendLoginLink, setOwner, setTempPassword, setUpAccount } from "./actions";
+import { decideClaim, markInviteSent, sendClaimInvites, sendLoginLink, setOwner, setTempPassword, setUpAccount } from "./actions";
 import { Flash, type FlashParams } from "../Flash";
 import { fmtDate, fmtDateTime, requireAdmin } from "@/lib/admin";
+import { mailtoLink, personalInvite } from "@/lib/claim-email";
+import { APP_URL } from "@/lib/site";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = { title: "Accounts" };
+
+/** A follow-up is due a week after the last email. */
+const isoDaysAgo = (d: number) => new Date(Date.now() - d * 864e5).toISOString();
 
 type Member = { role: string; user_id: string; users: { name: string | null; email: string } | null };
 
@@ -18,10 +23,17 @@ export default async function Accounts({ searchParams }: { searchParams: FlashPa
     db.from("organizations").select("id, type, name, slug, created_at, org_members(role, user_id, users!org_members_user_id_fkey(name, email)), broker_listings(claim_status)").order("created_at", { ascending: false }).limit(300),
     admin.auth.admin.listUsers({ perPage: 1000 }),
     admin.from("claim_requests").select("id, kind, name, email, domain_match, status, created_at, broker_listings(organizations(name, slug, website))").in("status", ["pending", "emailed"]).order("created_at", { ascending: false }).limit(100),
-    admin.from("broker_listings").select("claim_invites, claim_optout_at, status, broker_contacts(email)").eq("claim_status", "unclaimed"),
+    admin.from("broker_listings").select("id, claim_invites, claim_invited_at, claim_optout_at, status, broker_contacts(email), organizations(name, slug), broker_retailers(custom_name, retailers(name))").eq("claim_status", "unclaimed"),
   ]);
-  const uc = (unclaimed ?? []) as unknown as { claim_invites: number; claim_optout_at: string | null; status: string; broker_contacts: { email: string | null } | { email: string | null }[] | null }[];
-  const hasEmail = (r: (typeof uc)[number]) => !!(Array.isArray(r.broker_contacts) ? r.broker_contacts[0]?.email : r.broker_contacts?.email);
+  const uc = (unclaimed ?? []) as unknown as {
+    id: string; claim_invites: number; claim_invited_at: string | null; claim_optout_at: string | null; status: string;
+    broker_contacts: { email: string | null } | { email: string | null }[] | null; organizations: { name: string; slug: string } | null;
+    broker_retailers: { custom_name: string | null; retailers: { name: string } | null }[];
+  }[];
+  const emailOf = (r: (typeof uc)[number]) => (Array.isArray(r.broker_contacts) ? r.broker_contacts[0]?.email : r.broker_contacts?.email) ?? null;
+  const hasEmail = (r: (typeof uc)[number]) => !!emailOf(r);
+  const weekAgo = isoDaysAgo(7);
+  const toEmail = uc.filter((r) => r.status === "live" && hasEmail(r) && !r.claim_optout_at && r.claim_invites < 2 && (!r.claim_invited_at || r.claim_invited_at < weekAgo)).slice(0, 50);
   const stats = { total: uc.length, live: uc.filter((r) => r.status === "live").length, invited: uc.filter((r) => r.claim_invites > 0).length, noEmail: uc.filter((r) => !hasEmail(r)).length, optedOut: uc.filter((r) => r.claim_optout_at).length };
   const postal = Boolean(process.env.PURVEY_POSTAL_ADDRESS?.trim());
   const authOf = new Map((au?.users ?? []).map((u) => [u.id, u]));
@@ -82,9 +94,39 @@ export default async function Accounts({ searchParams }: { searchParams: FlashPa
           <Link className="bench-link" href="/admin/listings/import">Import brokers</Link>
         </p>
         <form action={sendClaimInvites} className="bench-row">
-          <button type="submit" className="button is-small w-button" disabled={!postal}>Send claim invites (up to 50)</button>
+          <button type="submit" className="button is-small bench-btn-ghost w-button" disabled={!postal}>Send automated invites from bench@ (up to 50)</button>
           <span className="bench-small bench-muted">{postal ? "First invite, then one follow-up a week later. Never after an opt-out." : "Set PURVEY_POSTAL_ADDRESS in Vercel to enable invites (required in marketing email)."}</span>
         </form>
+        <h3 id="personal" className="bench-label" style={{ margin: "8px 0 0" }}>Email from your inbox</h3>
+        <p className="bench-small bench-muted" style={{ margin: 0 }}>
+          Opens a personal invite in your own mail app, to the brokerage&rsquo;s public email with Ashley cc&rsquo;d. Make sure your Purvey signature includes the office address (15901 Industrial Parkway, Unit D, Cleveland, OH 44135); the law requires it.
+          After you send, press &ldquo;Mark sent&rdquo;. A brokerage shows again for one follow-up a week later, then never; skip anyone who asked to be taken off your list.
+        </p>
+        <div className="bench-table-wrap">
+          <table className="bench-table">
+            <thead><tr><th scope="col">Brokerage</th><th scope="col">Email</th><th scope="col">Sent</th><th scope="col"><span className="bench-sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {toEmail.map((r) => {
+                const name = r.organizations?.name ?? "the brokerage";
+                const retailers = (r.broker_retailers ?? []).map((x) => x.retailers?.name ?? x.custom_name).filter(Boolean) as string[];
+                const e = personalInvite({ name, profileUrl: `${APP_URL}/brokers/${r.organizations?.slug ?? ""}`, retailers });
+                const body = r.claim_invites > 0 ? `Hi ${name} team,\n\nJust following up on the below.\nYour free profile on Purvey Bench is here: ${APP_URL}/brokers/${r.organizations?.slug ?? ""}\nNo worries if the timing isn't right.\n\nBest,` : e.body;
+                return (
+                  <tr key={r.id}>
+                    <td>{r.organizations ? <Link className="bench-link" href={`/brokers/${r.organizations.slug}`}>{name}</Link> : name}</td>
+                    <td className="bench-small">{emailOf(r)}</td>
+                    <td className="bench-small">{r.claim_invites ? `${r.claim_invites} · last ${fmtDate(r.claim_invited_at)}` : "Not yet"}</td>
+                    <td className="bench-row" style={{ gap: 12 }}>
+                      <a className="button is-small w-button" href={mailtoLink(emailOf(r)!, "ashley@purveycpg.com", r.claim_invites > 0 ? `Re: ${e.subject}` : e.subject, body)}>{r.claim_invites > 0 ? "Write follow-up" : "Write email"}</a>
+                      <form action={markInviteSent}><input type="hidden" name="listingId" value={r.id} /><button type="submit" className="bench-link-btn">Mark sent</button></form>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!toEmail.length && <tr><td colSpan={4} className="bench-muted">Nobody to email right now. Import brokers with a public email, or check back a week after your first emails.</td></tr>}
+            </tbody>
+          </table>
+        </div>
         <h3 className="bench-label" style={{ margin: "8px 0 0" }}>Claim and removal requests</h3>
         <div className="bench-table-wrap">
           <table className="bench-table">

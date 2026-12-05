@@ -95,3 +95,13 @@ export async function sendClaimInvites() {
   const why = Object.entries(skipped).map(([k, n]) => `${n} ${k}`).join(", ");
   back({ ok: `Sent ${sent} claim invite${sent === 1 ? "" : "s"}.${why ? ` Skipped: ${why}.` : ""}` }, "/admin/accounts#claims");
 }
+
+/** Record that Chase emailed this brokerage from his own inbox (counts toward the two-touch limit). */
+export async function markInviteSent(f: FormData) {
+  await requireAdmin();
+  const id = z.uuid().parse(String(f.get("listingId")));
+  const db = createAdminClient();
+  const { data: l } = await db.from("broker_listings").select("claim_invites, organizations(name)").eq("id", id).single();
+  await db.from("broker_listings").update({ claim_invites: ((l?.claim_invites as number) ?? 0) + 1, claim_invited_at: new Date().toISOString() }).eq("id", id);
+  back({ ok: `Marked ${(l?.organizations as unknown as { name: string } | null)?.name ?? "it"} as emailed.` }, "/admin/accounts#personal");
+}
