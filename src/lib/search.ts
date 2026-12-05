@@ -44,6 +44,10 @@ export type ListingRow = {
   /** Names the broker typed that aren't on the reference lists (display only). */
   other?: { channels: string[]; distributors: string[]; categories: string[]; conflicts: string[] };
   verified: boolean;
+  /** False for a profile Purvey built from public information that the brokerage hasn't claimed yet. */
+  claimed?: boolean;
+  sourceUrl?: string | null;
+  website?: string | null;
   notTakingNewLines: boolean;
   updatedAt: string;
   /** When the listing first went live (saved-search alerts). */
@@ -105,6 +109,9 @@ export function search(all: ListingRow[], f: Filters, ref: Reference, brief: Fit
   const filtered = all.filter((l) => matches(l, f, ref));
   const scored: Scored[] = filtered.map((l) => ({ ...l, fit: brief ? fitScore(brief, l) : null }));
   scored.sort((a, b) => {
+    // Claimed profiles always come before unclaimed ones; then the chosen order.
+    const claimed = Number(b.claimed !== false) - Number(a.claimed !== false);
+    if (claimed) return claimed;
     if (sort === "fit") return (b.fit?.score ?? -1) - (a.fit?.score ?? -1) || a.name.localeCompare(b.name);
     if (sort === "verified") return Number(b.verified) - Number(a.verified) || (b.fit?.score ?? 0) - (a.fit?.score ?? 0) || b.updatedAt.localeCompare(a.updatedAt);
     return b.updatedAt.localeCompare(a.updatedAt);
@@ -134,6 +141,7 @@ export function cardData(l: Scored, ref: Reference, conflictCategory?: string | 
     channels: channelNames,
     retailers: topRetailers(l.retailers),
     verified: l.verified,
+    unclaimed: l.claimed === false,
     notTakingNewLines: l.notTakingNewLines,
     fit: l.fit ? { score: l.fit.score, reasons: l.fit.reasons } : null,
     conflict: l.fit?.conflict ? `Lists ${conflictCategory ?? "your category"} as a conflict` : null,

@@ -4,8 +4,10 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { sendClaimInvite } from "@/lib/claims";
 import { processOutbox } from "@/lib/email/send";
 import { getSession } from "@/lib/session";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { verifyTurnstile } from "@/lib/turnstile";
 
@@ -46,6 +48,14 @@ export async function startConversation(input: { brokerOrgId: string; body: stri
     return { error: /25 new conversations/.test(m) ? "You've started 25 conversations today, the daily limit. Try again tomorrow." : /blocked/.test(m) ? "You can't message this broker." : /not available/.test(m) ? "This broker isn't currently listed." : "Couldn't send your message." };
   }
   flushEmails();
+  // A brand wrote to a brokerage that hasn't claimed its profile: invite it to claim and reply.
+  after(async () => {
+    try {
+      const admin = createAdminClient();
+      const { data: l } = await admin.from("broker_listings").select("id").eq("org_id", p.data.brokerOrgId).eq("claim_status", "unclaimed").maybeSingle();
+      if (l) await sendClaimInvite(l.id as string, "brand_message");
+    } catch { /* best effort */ }
+  });
   revalidatePath("/app/inbox");
   return { id: data as string };
 }

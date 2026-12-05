@@ -7,14 +7,14 @@ import type { Responsiveness } from "@/lib/responsiveness";
 type Raw = {
   id: string; org_id: string; about: string | null; channels: number[]; distributors: number[]; categories: number[]; conflicts: number[];
   other_channels?: string[]; other_distributors?: string[]; other_categories?: string[]; other_conflicts?: string[];
-  not_taking_new_lines: boolean; verified_at: string | null; updated_at: string; live_since?: string | null;
-  organizations: { name: string; slug: string; logo_url: string | null; hq_city: string | null; hq_state: string | null };
+  not_taking_new_lines: boolean; verified_at: string | null; claim_status?: string; source_url?: string | null; updated_at: string; live_since?: string | null;
+  organizations: { name: string; slug: string; logo_url: string | null; hq_city: string | null; hq_state: string | null; website?: string | null };
   broker_states: { state_code: string }[];
   broker_retailers: { retailer_id: number | null; custom_name: string | null; call_frequency: Freq; retailers: { name: string } | null }[];
 };
 
-const SELECT = `id, org_id, about, channels, distributors, categories, conflicts, other_channels, other_distributors, other_categories, other_conflicts, not_taking_new_lines, verified_at, updated_at, live_since,
-  organizations!inner(name, slug, logo_url, hq_city, hq_state),
+const SELECT = `id, org_id, about, channels, distributors, categories, conflicts, other_channels, other_distributors, other_categories, other_conflicts, not_taking_new_lines, verified_at, claim_status, source_url, updated_at, live_since,
+  organizations!inner(name, slug, logo_url, hq_city, hq_state, website),
   broker_states(state_code),
   broker_retailers(retailer_id, custom_name, call_frequency, retailers(name))`;
 
@@ -27,7 +27,7 @@ export function toRow(r: Raw): ListingRow {
     retailers: r.broker_retailers.map((b) => ({ retailerId: b.retailer_id, name: b.custom_name ?? b.retailers?.name ?? "Retailer", freq: b.call_frequency })),
     channels: r.channels, distributors: r.distributors, categories: r.categories, conflicts: r.conflicts,
     other: { channels: r.other_channels ?? [], distributors: r.other_distributors ?? [], categories: r.other_categories ?? [], conflicts: r.other_conflicts ?? [] },
-    verified: Boolean(r.verified_at), notTakingNewLines: r.not_taking_new_lines, updatedAt: r.updated_at, liveSince: r.live_since ?? null,
+    verified: Boolean(r.verified_at), claimed: r.claim_status !== "unclaimed", sourceUrl: r.source_url ?? null, website: r.organizations.website ?? null, notTakingNewLines: r.not_taking_new_lines, updatedAt: r.updated_at, liveSince: r.live_since ?? null,
   };
 }
 

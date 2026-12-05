@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/admin";
 import { accountSchema, addOwner, createAccount, sendWelcome, setOwnerPassword } from "@/lib/admin-accounts";
+import { decideRequest, sendClaimInvite } from "@/lib/claims";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 function back(msg: { ok?: string; err?: string }, path = "/admin/accounts"): never {
@@ -69,4 +70,28 @@ export async function setTempPassword(f: FormData) {
   const orgId = z.uuid().parse(String(f.get("orgId")));
   const r = await setOwnerPassword(orgId, String(f.get("password") ?? ""));
   back("error" in r ? { err: r.error } : { ok: r.ok });
+}
+
+/** Approve or reject a claim or removal request that wasn't verified by email domain. */
+export async function decideClaim(f: FormData) {
+  const { s } = await requireAdmin();
+  const id = z.uuid().parse(String(f.get("requestId")));
+  const r = await decideRequest(id, f.get("approve") === "1", s.userId);
+  back("error" in r ? { err: r.error } : { ok: r.ok }, "/admin/accounts#claims");
+}
+
+/** Email claim invites to unclaimed profiles with a public email: first invite, then one follow-up a week later. Up to 50 per click. */
+export async function sendClaimInvites() {
+  await requireAdmin();
+  if (!process.env.PURVEY_POSTAL_ADDRESS?.trim()) back({ err: "Set PURVEY_POSTAL_ADDRESS (Purvey's mailing address) in Vercel first. Marketing email law requires it in every invite." }, "/admin/accounts#claims");
+  const db = createAdminClient();
+  const { data } = await db.from("broker_listings").select("id").eq("claim_status", "unclaimed").eq("status", "live").is("claim_optout_at", null).lt("claim_invites", 2).order("claim_invited_at", { ascending: true, nullsFirst: true }).limit(80);
+  let sent = 0; const skipped: Record<string, number> = {};
+  for (const l of data ?? []) {
+    if (sent >= 50) break;
+    const r = await sendClaimInvite(l.id as string, "outreach");
+    if ("ok" in r) sent++; else skipped[r.skipped] = (skipped[r.skipped] ?? 0) + 1;
+  }
+  const why = Object.entries(skipped).map(([k, n]) => `${n} ${k}`).join(", ");
+  back({ ok: `Sent ${sent} claim invite${sent === 1 ? "" : "s"}.${why ? ` Skipped: ${why}.` : ""}` }, "/admin/accounts#claims");
 }

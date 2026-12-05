@@ -9,6 +9,7 @@ export type ListingCardData = {
   channels: string[];
   retailers: { name: string; freq: Freq }[]; // already the top five
   verified: boolean;
+  unclaimed?: boolean;
   notTakingNewLines?: boolean;
   fit?: { score: number; reasons: string[] } | null;
   conflict?: string | null;
@@ -43,6 +44,7 @@ export function ListingCard({ data, headingLevel = 3 }: { data: ListingCardData;
       </div>
       <div className="bench-row" style={{ gap: 6 }}>
         {data.verified && <span className="bench-tag is-blue">Verified</span>}
+        {data.unclaimed && <span className="bench-tag" title="Built by Purvey from public information; not yet claimed by the brokerage">Unclaimed</span>}
         {data.messaged && <span className="bench-tag is-mist">You&rsquo;ve messaged</span>}
         {data.notTakingNewLines && <span className="bench-tag">Not taking new lines</span>}
         {data.channels.slice(0, 4).map((c) => <span key={c} className="bench-tag is-mist">{c}</span>)}

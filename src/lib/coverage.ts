@@ -1,6 +1,7 @@
-export type Freq = "weekly" | "monthly" | "occasional";
-export const FREQ_LABEL: Record<Freq, string> = { weekly: "Weekly", monthly: "Monthly", occasional: "Occasional" };
-const FREQ_ORDER: Record<Freq, number> = { weekly: 0, monthly: 1, occasional: 2 };
+/** "listed": named on the broker's website (unclaimed profiles); how often they call is unknown. */
+export type Freq = "weekly" | "monthly" | "occasional" | "listed";
+export const FREQ_LABEL: Record<Freq, string> = { weekly: "Weekly", monthly: "Monthly", occasional: "Occasional", listed: "Listed on their website" };
+const FREQ_ORDER: Record<Freq, number> = { weekly: 0, monthly: 1, occasional: 2, listed: 3 };
 
 /**
  * "National", "Midwest + Southeast", or "Midwest + 2 more states", or a list

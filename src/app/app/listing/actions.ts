@@ -55,8 +55,8 @@ const steps = {
     rows: z
       .array(
         z.union([
-          z.object({ retailerId: z.number().int().positive(), customName: z.null().optional(), freq: z.enum(["weekly", "monthly", "occasional"]) }),
-          z.object({ retailerId: z.null().optional(), customName: z.string().trim().min(1).max(120), freq: z.enum(["weekly", "monthly", "occasional"]) }),
+          z.object({ retailerId: z.number().int().positive(), customName: z.null().optional(), freq: z.enum(["weekly", "monthly", "occasional", "listed"]) }),
+          z.object({ retailerId: z.null().optional(), customName: z.string().trim().min(1).max(120), freq: z.enum(["weekly", "monthly", "occasional", "listed"]) }),
         ]),
       )
       .max(300),

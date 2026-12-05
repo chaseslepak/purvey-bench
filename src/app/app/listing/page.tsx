@@ -17,11 +17,11 @@ export const metadata: Metadata = { title: "Your listing", robots: { index: fals
 
 const s = (v: unknown) => (v == null ? "" : String(v));
 
-export default async function ListingPage({ searchParams }: { searchParams: Promise<{ checkout?: string; session_id?: string; welcome?: string }> }) {
+export default async function ListingPage({ searchParams }: { searchParams: Promise<{ checkout?: string; session_id?: string; welcome?: string; claimed?: string }> }) {
   const session = await getSession();
   if (!session?.org) redirect("/app/onboarding");
   if (session.org.type !== "broker") redirect("/app");
-  const { checkout, session_id, welcome } = await searchParams;
+  const { checkout, session_id, welcome, claimed } = await searchParams;
 
   // Returning from Stripe Checkout: confirm the session belongs to this org and
   // sync right away, so the listing goes live even before the webhook lands.
@@ -36,6 +36,8 @@ export default async function ListingPage({ searchParams }: { searchParams: Prom
     } catch {
       banner = "Payment received. It can take a minute to confirm; refresh if this page still asks for a plan.";
     }
+  } else if (claimed) {
+    banner = "This profile is yours now. Check what we wrote, set how often you call on each retailer (they show as \u201cnot set yet\u201d), and add anything we missed.";
   } else if (welcome) {
     banner = "Welcome to Purvey Bench. Your account is ready.";
   } else if (checkout === "cancelled") {

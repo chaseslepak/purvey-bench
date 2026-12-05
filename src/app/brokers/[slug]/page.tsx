@@ -28,6 +28,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     title: `${l.name}, food and beverage broker${l.hq ? ` in ${l.hq}` : ""}`,
     description: l.about ?? `${l.name} on Purvey Bench: retailers, coverage and terms.`,
     alternates: { canonical: `/brokers/${l.slug}` },
+    // Unclaimed profiles stay out of search engines until the brokerage claims them.
+    ...(l.claimed === false ? { robots: { index: false, follow: true } } : {}),
   };
 }
 
@@ -62,7 +64,7 @@ export default async function BrokerProfile({ params }: { params: Promise<{ slug
   const viewer = !session ? "anon" : session.org?.type === "brand" ? "brand" : "broker";
   const names = Object.fromEntries(ref.states.map((s) => [s.code, s.name]));
   const nameOf = (list: { id: number; name: string }[], ids: number[]) => ids.map((i) => list.find((x) => x.id === i)?.name).filter(Boolean) as string[];
-  const groups = (["weekly", "monthly", "occasional"] as Freq[]).map((f) => ({ f, rows: l.retailers.filter((r) => r.freq === f).map((r) => r.name).sort() })).filter((g) => g.rows.length);
+  const groups = (["weekly", "monthly", "occasional", "listed"] as Freq[]).map((f) => ({ f, rows: l.retailers.filter((r) => r.freq === f).map((r) => r.name).sort() })).filter((g) => g.rows.length);
   const rate = terms?.rate_low != null ? (terms.rate_high != null && terms.rate_high !== terms.rate_low ? `${terms.rate_low}–${terms.rate_high}%` : `${terms.rate_low}%`) : null;
 
   return (
@@ -92,6 +94,16 @@ export default async function BrokerProfile({ params }: { params: Promise<{ slug
             <SaveButton listingId={l.id} name={l.name} initial={!!saved.data} signedIn={!!session} isBrand={viewer === "brand"} next={`/brokers/${l.slug}`} />
           </div>
         </div>
+        {l.claimed === false && (
+          <div className="bench-notice bench-unclaimed" role="note">
+            <p style={{ margin: 0 }}>
+              <strong>Unclaimed profile.</strong> Purvey built this from {l.name}&rsquo;s public information{l.sourceUrl ? <> (<a className="bench-link" href={l.sourceUrl} target="_blank" rel="noopener noreferrer nofollow">{l.sourceUrl.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}</a>)</> : null}. It hasn&rsquo;t been checked by the brokerage, and retailers are those named on their website.
+            </p>
+            <p style={{ margin: 0 }}>
+              Work at {l.name}? <Link className="bench-link" href={`/claim/${l.slug}`}>Claim this profile free</Link> to edit it and reply to brands, or <Link className="bench-link" href={`/claim/${l.slug}?remove=1`}>ask us to remove it</Link>.
+            </p>
+          </div>
+        )}
         {l.notTakingNewLines && <p className="bench-notice" style={{ margin: 0 }}>{l.name} is listed but not taking on new lines right now.</p>}
         {l.about && <p className="bench-lede" style={{ margin: 0, maxWidth: "48rem" }}>{l.about}</p>}
       </section>
@@ -104,7 +116,7 @@ export default async function BrokerProfile({ params }: { params: Promise<{ slug
               <div className="bench-grid-3">
                 {groups.map((g) => (
                   <div key={g.f} className="bench-card bench-stack" style={{ gap: 8 }}>
-                    <h3 className="bench-eyebrow" style={{ margin: 0 }}>Calls {FREQ_LABEL[g.f].toLowerCase()}</h3>
+                    <h3 className="bench-eyebrow" style={{ margin: 0 }}>{g.f === "listed" ? "Named on their website" : `Calls ${FREQ_LABEL[g.f].toLowerCase()}`}</h3>
                     <ul className="bench-plainlist">{g.rows.map((r) => <li key={r}>{r}</li>)}</ul>
                   </div>
                 ))}
@@ -144,6 +156,9 @@ export default async function BrokerProfile({ params }: { params: Promise<{ slug
         <aside className="bench-stack bench-builder_side">
           {viewer === "brand" && <Link className="button w-button bench-btn-block" href={`/app/inbox/new?broker=${l.slug}`}>Message {l.name}</Link>}
           {viewer === "anon" && <Link className="button w-button bench-btn-block" href={`/sign-up?role=brand&next=${encodeURIComponent(`/app/inbox/new?broker=${l.slug}`)}`}>Message {l.name}</Link>}
+          {l.claimed === false && viewer === "brand" && (
+            <p className="bench-notice bench-small" style={{ margin: 0 }}>{l.name} hasn&rsquo;t claimed this profile yet. If you message them, we&rsquo;ll email them an invitation to claim it free and reply to you.</p>
+          )}
           <ContactBlock listingId={l.id} name={l.name} viewer={viewer} next={`/brokers/${l.slug}`} />
           <p className="bench-small bench-muted" style={{ margin: 0 }}>Ranked by fit only. Brokers can&rsquo;t pay for position.</p>
         </aside>
