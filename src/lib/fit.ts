@@ -8,7 +8,7 @@ import type { Freq } from "@/lib/coverage";
  * payment never affect the score.
  */
 export const WEIGHTS = { states: 35, retailers: 30, channels: 15, category: 15, distributors: 5 } as const;
-export const FREQ_WEIGHT: Record<Freq, number> = { weekly: 1, monthly: 0.7, occasional: 0.4 };
+export const FREQ_WEIGHT: Record<Freq, number> = { weekly: 1, monthly: 0.7, occasional: 0.4, listed: 0.5 };
 
 export type FitBrief = {
   states: string[];        // brief states, with regions already expanded
@@ -68,7 +68,7 @@ export function fitScore(brief: FitBrief, broker: FitBroker): FitResult | null {
   matchedRetailers.sort((a, b) => FREQ_WEIGHT[b.freq] - FREQ_WEIGHT[a.freq] || a.name.localeCompare(b.name));
   const reasons: string[] = [];
   if (matchedRetailers.length) {
-    const freqWord = { weekly: "weekly", monthly: "monthly", occasional: "occasionally" } as const;
+    const freqWord = { weekly: "weekly", monthly: "monthly", occasional: "occasionally", listed: "(listed on their site)" } as const;
     reasons.push("Covers " + matchedRetailers.slice(0, 3).map((r) => `${r.name} ${freqWord[r.freq]}`).join(", "));
   }
   if (wantStates.length) {

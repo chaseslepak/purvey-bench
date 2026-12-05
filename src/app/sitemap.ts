@@ -11,7 +11,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages = ["", "/find", "/for-brokers", "/pricing", "/brokers-for", "/brokers-in", "/resources/broker-kit"].map((p) => ({ url: `${APP_URL}${p}`, changeFrequency: "weekly" as const }));
   if (!supabaseConfigured()) return pages;
   const db = createClient(env.supabaseUrl, env.supabaseAnonKey, { auth: { persistSession: false } });
-  const { data } = await db.from("broker_listings").select("updated_at, organizations!inner(slug), broker_retailers(retailers(slug)), broker_states(state_code)").eq("status", "live");
+  const { data } = await db.from("broker_listings").select("updated_at, organizations!inner(slug), broker_retailers(retailers(slug)), broker_states(state_code)").eq("status", "live").eq("claim_status", "claimed");
   const profiles = (data ?? []).map((l) => ({
     url: `${APP_URL}/brokers/${(l.organizations as unknown as { slug: string }).slug}`,
     lastModified: l.updated_at,

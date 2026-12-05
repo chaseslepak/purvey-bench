@@ -34,7 +34,8 @@ export default async function AdminListings({ searchParams }: { searchParams: Fl
           {STATUSES.map((s) => <option key={s} value={s}>{s === "all" ? "All statuses" : s[0].toUpperCase() + s.slice(1)}</option>)}
         </select>
         <button type="submit" className="button is-small w-button">Filter</button>
-        <a className="bench-link" href="/admin/export?kind=listings" style={{ marginLeft: "auto" }}>Export CSV</a>
+        <a className="bench-link" href="/admin/listings/import" style={{ marginLeft: "auto" }}>Import unclaimed brokers</a>
+        <a className="bench-link" href="/admin/export?kind=listings">Export CSV</a>
       </form>
       <div className="bench-table-wrap">
         <table className="bench-table">

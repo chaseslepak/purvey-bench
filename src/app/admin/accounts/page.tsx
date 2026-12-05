@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { sendLoginLink, setOwner, setTempPassword, setUpAccount } from "./actions";
+import { decideClaim, sendClaimInvites, sendLoginLink, setOwner, setTempPassword, setUpAccount } from "./actions";
 import { Flash, type FlashParams } from "../Flash";
 import { fmtDate, fmtDateTime, requireAdmin } from "@/lib/admin";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -14,10 +14,16 @@ export default async function Accounts({ searchParams }: { searchParams: FlashPa
   const sp = await searchParams;
   const { db } = await requireAdmin();
   const admin = createAdminClient();
-  const [{ data: orgs }, { data: au }] = await Promise.all([
-    db.from("organizations").select("id, type, name, created_at, org_members(role, user_id, users!org_members_user_id_fkey(name, email))").order("created_at", { ascending: false }).limit(300),
+  const [{ data: orgs }, { data: au }, { data: claims }, { data: unclaimed }] = await Promise.all([
+    db.from("organizations").select("id, type, name, slug, created_at, org_members(role, user_id, users!org_members_user_id_fkey(name, email)), broker_listings(claim_status)").order("created_at", { ascending: false }).limit(300),
     admin.auth.admin.listUsers({ perPage: 1000 }),
+    admin.from("claim_requests").select("id, kind, name, email, domain_match, status, created_at, broker_listings(organizations(name, slug, website))").in("status", ["pending", "emailed"]).order("created_at", { ascending: false }).limit(100),
+    admin.from("broker_listings").select("claim_invites, claim_optout_at, status, broker_contacts(email)").eq("claim_status", "unclaimed"),
   ]);
+  const uc = (unclaimed ?? []) as unknown as { claim_invites: number; claim_optout_at: string | null; status: string; broker_contacts: { email: string | null } | { email: string | null }[] | null }[];
+  const hasEmail = (r: (typeof uc)[number]) => !!(Array.isArray(r.broker_contacts) ? r.broker_contacts[0]?.email : r.broker_contacts?.email);
+  const stats = { total: uc.length, live: uc.filter((r) => r.status === "live").length, invited: uc.filter((r) => r.claim_invites > 0).length, noEmail: uc.filter((r) => !hasEmail(r)).length, optedOut: uc.filter((r) => r.claim_optout_at).length };
+  const postal = Boolean(process.env.PURVEY_POSTAL_ADDRESS?.trim());
   const authOf = new Map((au?.users ?? []).map((u) => [u.id, u]));
 
   return (
@@ -69,6 +75,45 @@ export default async function Accounts({ searchParams }: { searchParams: FlashPa
         </form>
       </section>
 
+      <section id="claims" className="bench-section bench-stack" aria-labelledby="claims-h">
+        <h2 id="claims-h" className="bench-h-section" style={{ fontSize: "1.5rem" }}>Unclaimed brokers</h2>
+        <p className="bench-muted" style={{ margin: 0 }}>
+          {stats.total} unclaimed profile{stats.total === 1 ? "" : "s"} ({stats.live} live) · {stats.invited} invited · {stats.noEmail} without a public email · {stats.optedOut} opted out.{" "}
+          <Link className="bench-link" href="/admin/listings/import">Import brokers</Link>
+        </p>
+        <form action={sendClaimInvites} className="bench-row">
+          <button type="submit" className="button is-small w-button" disabled={!postal}>Send claim invites (up to 50)</button>
+          <span className="bench-small bench-muted">{postal ? "First invite, then one follow-up a week later. Never after an opt-out." : "Set PURVEY_POSTAL_ADDRESS in Vercel to enable invites (required in marketing email)."}</span>
+        </form>
+        <h3 className="bench-label" style={{ margin: "8px 0 0" }}>Claim and removal requests</h3>
+        <div className="bench-table-wrap">
+          <table className="bench-table">
+            <thead><tr><th scope="col">Profile</th><th scope="col">Request</th><th scope="col">From</th><th scope="col">Status</th><th scope="col"><span className="bench-sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {(claims ?? []).map((c) => {
+                const o = (c.broker_listings as unknown as { organizations: { name: string; slug: string; website: string | null } | null } | null)?.organizations;
+                return (
+                  <tr key={c.id}>
+                    <td>{o ? <Link className="bench-link" href={`/brokers/${o.slug}`}>{o.name}</Link> : "—"}{o?.website && <div className="bench-small bench-muted">{o.website.replace(/^https?:\/\//, "")}</div>}</td>
+                    <td>{c.kind === "remove" ? "Remove" : "Claim"}</td>
+                    <td className="bench-small">{c.name ?? "—"}<br />{c.email}</td>
+                    <td className="bench-small">{c.status === "emailed" ? "Confirmation emailed (domain match)" : "Needs your check"} · {fmtDateTime(c.created_at)}</td>
+                    <td>
+                      <form action={decideClaim} className="bench-row" style={{ gap: 8 }}>
+                        <input type="hidden" name="requestId" value={c.id} />
+                        <button type="submit" name="approve" value="1" className="bench-link-btn">{c.kind === "remove" ? "Approve removal" : "Approve claim"}</button>
+                        <button type="submit" name="approve" value="0" className="bench-link-btn">Reject</button>
+                      </form>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!claims?.length && <tr><td colSpan={5} className="bench-muted">No open requests.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section className="bench-section bench-stack" aria-labelledby="acc-list">
         <h2 id="acc-list" className="bench-h-section" style={{ fontSize: "1.5rem" }}>Accounts</h2>
         <div className="bench-table-wrap">
@@ -81,7 +126,7 @@ export default async function Accounts({ searchParams }: { searchParams: FlashPa
                 const meta = (u?.app_metadata ?? {}) as { welcome_sent_at?: string; welcome_used_at?: string };
                 return (
                   <tr key={o.id}>
-                    <td>{o.type === "brand" ? <Link className="bench-link" href={`/admin/brands/${o.id}`}>{o.name}</Link> : o.name}<div className="bench-small bench-muted">{o.type === "broker" ? "Brokerage" : "Brand"} · added {fmtDate(o.created_at)}</div></td>
+                    <td>{o.type === "brand" ? <Link className="bench-link" href={`/admin/brands/${o.id}`}>{o.name}</Link> : o.name}<div className="bench-small bench-muted">{o.type === "broker" ? "Brokerage" : "Brand"}{([] as { claim_status: string }[]).concat((o.broker_listings ?? []) as unknown as { claim_status: string })[0]?.claim_status === "unclaimed" ? " · Unclaimed" : ""} · added {fmtDate(o.created_at)}</div></td>
                     <td className="bench-small">
                       {owner?.users ? <>{owner.users.name ?? "—"}<br />{owner.users.email}</> : (
                         <form action={setOwner} className="bench-stack" style={{ gap: 6 }}>

@@ -14,6 +14,7 @@ const DECLINE: Record<string, string> = { not_a_fit: "Not a fit", category_confl
 export async function composeEmail(kind: Kind, payload: P, ctx: { appUrl: string; userId: string | null; items?: P[] }): Promise<Composed> {
   const thread = (id: unknown) => `${ctx.appUrl}/app/inbox/${s(id)}`;
   let subject: string, heading: string, paragraphs: string[], cta: { label: string; href: string } | undefined;
+  let footer: string | undefined;
   switch (kind) {
     case "new_conversation":
       subject = `${s(payload.from_org)} wants to talk`;
@@ -131,6 +132,45 @@ export async function composeEmail(kind: Kind, payload: P, ctx: { appUrl: string
       cta = { label: "Sign in to Purvey Bench", href: s(payload.link) };
       break;
     }
+    case "claim_verify":
+      subject = `Confirm your claim of ${s(payload.org)} on Purvey Bench`;
+      heading = `Claim ${s(payload.org)}`;
+      paragraphs = [
+        `You asked to claim ${s(payload.org)}'s profile on Purvey Bench. Confirm below and you'll be signed in as its owner, free, so you can edit the profile and reply to brands.`,
+        "The link works once, for 3 days. If you didn't ask for this, ignore this email and nothing changes.",
+      ];
+      cta = { label: "Confirm and sign in", href: s(payload.link) };
+      break;
+    case "remove_verify":
+      subject = `Confirm removing ${s(payload.org)} from Purvey Bench`;
+      heading = `Remove ${s(payload.org)}?`;
+      paragraphs = [
+        `You asked us to remove ${s(payload.org)}'s profile from Purvey Bench. Confirm below and it comes down right away.`,
+        "The link works once, for 3 days. If you didn't ask for this, ignore this email and nothing changes.",
+      ];
+      cta = { label: "Remove the profile", href: s(payload.link) };
+      break;
+    case "claim_invite": {
+      const brand = s(payload.reason) === "brand_message";
+      subject = brand ? `A brand wants to talk to ${s(payload.org)} on Purvey Bench` : `${s(payload.org)} has a free profile on Purvey Bench`;
+      heading = brand ? "A brand wants to work with you" : `Your free profile on Purvey Bench`;
+      paragraphs = [
+        brand
+          ? `A food and beverage brand messaged ${s(payload.org)} on Purvey Bench, Purvey CPG's directory where emerging brands find brokers. Claim your free profile to read the message and reply.`
+          : `Purvey Bench is Purvey CPG's free directory where emerging food and beverage brands find brokers by the retailers, regions and channels they cover. We started a profile for ${s(payload.org)} from your website so brands can find you.`,
+        "Claiming is free and takes a minute: check what we wrote, add the retailers you call on and how often, and reply to brands from one inbox. There are no fees, tiers or paid placement.",
+        "Rather not be listed? Use the removal link on the profile and we'll take it down.",
+      ];
+      cta = { label: brand ? "Claim your profile and reply" : "Review and claim your profile", href: s(payload.link) };
+      footer = `You're receiving this because ${s(payload.org)} lists this address publicly. ${s(payload.address)}. Don't want these emails? Opt out: ${s(payload.optout)}`;
+      break;
+    }
+    case "admin_claim_request":
+      subject = `${s(payload.kind) === "remove" ? "Removal" : "Claim"} request: ${s(payload.org)}`;
+      heading = `${s(payload.kind) === "remove" ? "Someone asked to remove" : "Someone wants to claim"} ${s(payload.org)}`;
+      paragraphs = [`${s(payload.name) || "Someone"} (${s(payload.email)}) asked to ${s(payload.kind) === "remove" ? "remove" : "claim"} this unclaimed profile. Their email isn't at the brokerage's website domain, so it needs a check before you approve.`];
+      cta = { label: "Review in Admin", href: `${ctx.appUrl}/admin/accounts#claims` };
+      break;
     case "team_invite":
       subject = `${s(payload.inviter) || "A teammate"} invited you to ${s(payload.org)} on Purvey Bench`;
       heading = `Join ${s(payload.org)} on Purvey Bench`;
@@ -179,11 +219,12 @@ export async function composeEmail(kind: Kind, payload: P, ctx: { appUrl: string
   const unsub = UNSUBSCRIBABLE[kind] && ctx.userId ? unsubscribeUrl(ctx.appUrl, ctx.userId, kind) : null;
   const element = (
     <EmailLayout preview={subject} heading={heading} paragraphs={paragraphs} cta={cta}
-      footerNote={kind === "new_conversation" || kind === "new_message" ? "You're getting this because a brand or broker messaged your team on Purvey Bench." : undefined}
+      footerNote={footer ?? (kind === "new_conversation" || kind === "new_message" ? "You're getting this because a brand or broker messaged your team on Purvey Bench." : undefined)}
       unsubscribe={unsub ? { href: unsub, label: `Unsubscribe from ${KIND_LABEL[kind]}` } : undefined} />
   );
   const html = await render(element);
   const text = toPlainText(html);
-  const headers: Record<string, string> = unsub ? { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : {};
+  const optout = kind === "claim_invite" && payload.optout ? s(payload.optout) : null;
+  const headers: Record<string, string> = unsub || optout ? { "List-Unsubscribe": `<${unsub ?? optout}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : {};
   return { subject, html, text, headers };
 }

@@ -427,7 +427,7 @@ function RetailersStep({ rows, setRows, options }: { rows: BuilderInitial["retai
                     <label className="bench-sr-only" htmlFor={`freq-${i}`}>Call frequency for {r.name}</label>
                     <select id={`freq-${i}`} className="bench-input" style={{ minHeight: 40 }} value={r.freq}
                       onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, freq: e.target.value as Freq } : x)))}>
-                      {(["weekly", "monthly", "occasional"] as Freq[]).map((f) => <option key={f} value={f}>{FREQ_LABEL[f]}</option>)}
+                      {(["weekly", "monthly", "occasional", ...(r.freq === "listed" ? ["listed"] : [])] as Freq[]).map((f) => <option key={f} value={f}>{f === "listed" ? "Not set yet (from your website)" : FREQ_LABEL[f]}</option>)}
                     </select>
                   </td>
                   <td><button type="button" className="bench-link-btn" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label={`Remove ${r.name}`}>Remove</button></td>
